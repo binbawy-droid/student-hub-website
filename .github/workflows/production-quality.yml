@@ -1,0 +1,43 @@
+name: Production quality gates
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate HTML and sitemap XML
+        run: |
+          python - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          class Parser(HTMLParser):
+              pass
+          html_files = list(Path('.').glob('*.html'))
+          if not html_files:
+              raise SystemExit('No root HTML entrypoint found')
+          for path in html_files:
+              parser = Parser()
+              parser.feed(path.read_text(encoding='utf-8'))
+              parser.close()
+          sitemap = Path('sitemap.xml')
+          if sitemap.exists():
+              ET.parse(sitemap)
+          print(f'Parsed {len(html_files)} HTML files.')
+          PY
+      - name: Detect committed environment files
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vE '\.env\.example$|\.env\.sample$'; then exit 1; fi
